@@ -1,0 +1,419 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dragon Ball: Gods Unleashed</title>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;background:#080d1b;color:white;
+ font-family:Arial,sans-serif;text-align:center;
+}
+h1{letter-spacing:3px;color:#65dcff}
+#game{
+ width:min(960px,98vw);height:auto;
+ border:2px solid #315b91;border-radius:12px;
+ background:#101b35;display:block;margin:auto;
+}
+.hud{width:min(960px,98vw);margin:12px auto;display:flex;gap:15px}
+.player{flex:1;text-align:left}
+.name{font-weight:bold;font-size:13px;margin-bottom:5px}
+.bar{height:15px;background:#29354d;border-radius:20px;overflow:hidden}
+.hp{height:100%;background:linear-gradient(90deg,#24d78b,#a9ff6a)}
+.ki{height:7px;margin-top:5px}
+.ki .hp{background:linear-gradient(90deg,#00aaff,#a68aff)}
+.controls{margin:15px auto;color:#c8d7ed;font-size:13px;line-height:1.9}
+button{
+ background:#087fbd;color:white;border:0;padding:12px 22px;
+ border-radius:9px;font-weight:bold;cursor:pointer;margin:5px;
+}
+button:hover{background:#15baff}
+#message{font-size:22px;color:#ffe16a;font-weight:bold}
+</style>
+</head>
+<body>
+
+<h1>DRAGON BALL: GODS UNLEASHED</h1>
+<div id="message">READY TO FIGHT?</div>
+
+<div class="hud">
+ <div class="player">
+  <div class="name">GOKU <span id="form">BASE</span></div>
+  <div class="bar"><div class="hp" id="hp1"></div></div>
+  <div class="bar ki"><div class="hp" id="ki1"></div></div>
+ </div>
+ <div class="player">
+  <div class="name">CPU RIVAL</div>
+  <div class="bar"><div class="hp" id="hp2"></div></div>
+  <div class="bar ki"><div class="hp" id="ki2"></div></div>
+ </div>
+</div>
+
+<canvas id="game" width="960" height="540"></canvas>
+
+<button onclick="startGame()">START / RESTART</button>
+
+<div class="controls">
+ A / D = Move | W = Jump | S = Guard<br>
+ J = Punch | K = Ki Blast | L = Kamehameha<br>
+ I = Charge Ki | O = Transform
+</div>
+
+<script>
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+const W=960,H=540;
+
+const forms=[
+ ["BASE","#24202a","#ffffff"],
+ ["SUPER SAIYAN","#ffe35b","#ffcf35"],
+ ["SSJ2","#fff1a0","#ffe34b"],
+ ["SSJ3","#ffd34d","#ff9d28"],
+ ["GOD","#fa6251","#ff514b"],
+ ["BLUE","#32caff","#16baff"],
+ ["ULTRA INSTINCT","#e8f5ff","#9beaff"],
+ ["MASTERED UI","#ffffff","#b9eaff"]
+];
+
+let keys={};
+let running=false;
+let particles=[],shots=[],beams=[];
+let last=0,shake=0;
+
+function fighter(x,player){
+ return {
+  x,y:405,vx:0,vy:0,hp:100,ki:65,
+  face:player?1:-1,form:0,player,
+  ground:true,guard:false,attack:0,
+  punchCD:0,beamCD:0,walk:0
+ };
+}
+let g=fighter(270,true),cpu=fighter(690,false);
+
+function reset(){
+ g=fighter(270,true);
+ cpu=fighter(690,false);
+ particles=[];shots=[];beams=[];
+ running=true;
+ document.getElementById("message").textContent="FIGHT!";
+}
+function startGame(){reset()}
+
+function burst(x,y,color,n=12){
+ for(let i=0;i<n;i++){
+  let a=Math.random()*Math.PI*2;
+  let s=1+Math.random()*5;
+  particles.push({
+   x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,
+   life:35,size:2+Math.random()*4,color
+  });
+ }
+}
+
+function drawBackground(t){
+ let sky=ctx.createLinearGradient(0,0,0,H);
+ sky.addColorStop(0,"#101d3e");
+ sky.addColorStop(1,"#49627c");
+ ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
+
+ ctx.fillStyle="#263c5b";
+ ctx.beginPath();ctx.moveTo(0,405);
+ for(let x=0;x<=W;x+=80)
+  ctx.lineTo(x,300+Math.sin(x*.02)*30);
+ ctx.lineTo(W,405);ctx.fill();
+
+ ctx.fillStyle="#26384d";
+ ctx.fillRect(0,405,W,135);
+
+ ctx.strokeStyle="#71839a55";
+ for(let x=0;x<W;x+=60){
+  ctx.beginPath();ctx.moveTo(x,405);
+  ctx.lineTo(x-80,540);ctx.stroke();
+ }
+}
+
+function drawFighter(f,t){
+ let form=forms[f.form];
+ let x=f.x,y=f.y;
+
+ if(f.form>0){
+  ctx.save();
+  ctx.globalAlpha=.3+.1*Math.sin(t*.015);
+  ctx.strokeStyle=form[2];
+  ctx.lineWidth=5;
+  ctx.shadowColor=form[2];ctx.shadowBlur=30;
+  ctx.beginPath();
+  ctx.ellipse(x,y-70,35+Math.sin(t*.02)*5,85,0,0,7);
+  ctx.stroke();ctx.restore();
+ }
+
+ ctx.fillStyle="#090f1c";
+ ctx.beginPath();ctx.ellipse(x,413,34,7,0,0,7);ctx.fill();
+
+ ctx.save();
+ ctx.translate(x,y);
+ ctx.scale(f.face,1);
+
+ let step=Math.sin(f.walk)*8;
+
+ // Legs
+ ctx.lineCap="round";
+ ctx.strokeStyle="#efa16d";ctx.lineWidth=12;
+ ctx.beginPath();ctx.moveTo(-9,-35);
+ ctx.lineTo(-13+step,-5);ctx.stroke();
+ ctx.beginPath();ctx.moveTo(9,-35);
+ ctx.lineTo(13-step,-5);ctx.stroke();
+
+ // Boots
+ ctx.strokeStyle="#202c48";ctx.lineWidth=14;
+ ctx.beginPath();ctx.moveTo(-13+step,-5);
+ ctx.lineTo(-20+step,0);ctx.stroke();
+ ctx.beginPath();ctx.moveTo(13-step,-5);
+ ctx.lineTo(20-step,0);ctx.stroke();
+
+ // Pants
+ ctx.fillStyle=f.player?"#ec5d2c":"#314a9d";
+ ctx.fillRect(-17,-55,34,24);
+
+ // Body
+ ctx.fillStyle=f.player?"#f16b32":"#284ba5";
+ ctx.fillRect(-16,-91,32,38);
+
+ // Belt
+ ctx.fillStyle="#f5d35d";
+ ctx.fillRect(-17,-59,34,5);
+
+ // Arms
+ ctx.strokeStyle="#efa16d";ctx.lineWidth=10;
+ ctx.beginPath();ctx.moveTo(-13,-83);
+ ctx.lineTo(-24,-62);ctx.lineTo(-18,-52);
+ ctx.stroke();
+
+ let reach=f.attack>0?22:0;
+ ctx.beginPath();ctx.moveTo(13,-83);
+ ctx.lineTo(23+reach,-70);ctx.lineTo(30+reach,-69);
+ ctx.stroke();
+
+ // Face
+ ctx.fillStyle="#efa16d";
+ ctx.beginPath();ctx.ellipse(0,-108,14,17,0,0,7);
+ ctx.fill();
+
+ // Hair
+ ctx.fillStyle=form[1];
+ ctx.beginPath();
+ ctx.moveTo(-14,-115);
+ ctx.lineTo(-24,-139);
+ ctx.lineTo(-9,-132);
+ ctx.lineTo(-5,-153);
+ ctx.lineTo(4,-135);
+ ctx.lineTo(15,-151);
+ ctx.lineTo(14,-130);
+ ctx.lineTo(25,-138);
+ ctx.lineTo(17,-115);
+ ctx.closePath();ctx.fill();
+
+ // Eye
+ ctx.fillStyle="#25253b";
+ ctx.fillRect(5,-110,5,2);
+
+ ctx.restore();
+}
+
+function attack(type,f){
+ if(f.punchCD>0)return;
+
+ let target=f.player?cpu:g;
+ let color=forms[f.form][2];
+
+ if(type==="punch"){
+  f.punchCD=25;f.attack=12;
+  if(Math.abs(f.x-target.x)<100){
+   damage(target,8*(1+f.form*.22));
+   burst(target.x,target.y-70,"#fff3c0",10);
+  }
+ }
+
+ if(type==="blast"&&f.ki>=10){
+  f.ki-=10;f.punchCD=24;
+  shots.push({
+   x:f.x+f.face*30,y:f.y-70,
+   vx:f.face*9,life:100,color,owner:f
+  });
+ }
+
+ if(type==="beam"&&f.ki>=32&&f.beamCD<=0){
+  f.ki-=32;f.beamCD=100;
+  f.attack=20;
+  beams.push({
+   x:f.x+f.face*25,y:f.y-70,
+   width:f.face===1?W-f.x:f.x,
+   life:25,color,owner:f
+  });
+  damage(target,24*(1+f.form*.25));
+  burst(f.x+f.face*40,f.y-70,color,25);
+  shake=12;
+ }
+}
+
+function damage(f,n){
+ if(f.guard)n*=.2;
+ f.hp=Math.max(0,f.hp-n);
+ if(f.hp<=0){
+  running=false;
+  document.getElementById("message").textContent=
+   f===cpu?"VICTORY!":"DEFEAT!";
+ }
+}
+
+function transform(){
+ if(g.form<7){
+  g.form++;
+  g.ki=Math.max(0,g.ki-8);
+  burst(g.x,g.y-75,forms[g.form][2],35);
+  document.getElementById("form").textContent=forms[g.form][0];
+  shake=9;
+ }
+}
+
+function updateFighter(f,dt){
+ f.punchCD=Math.max(0,f.punchCD-dt);
+ f.beamCD=Math.max(0,f.beamCD-dt);
+ f.attack=Math.max(0,f.attack-dt);
+
+ if(f.player){
+  let left=keys.a||keys.arrowleft;
+  let right=keys.d||keys.arrowright;
+
+  f.guard=!!(keys.s||keys.arrowdown);
+  if(left){f.vx-=.65*dt;f.face=-1}
+  if(right){f.vx+=.65*dt;f.face=1}
+  if(!left&&!right)f.vx*=Math.pow(.8,dt);
+
+  if((keys.w||keys[" "])&&f.ground){
+   f.vy=-13;f.ground=false;
+  }
+
+  if(keys.i){
+   f.ki=Math.min(100,f.ki+.3*dt);
+  }
+
+ }else{
+  let dx=g.x-f.x;
+  f.face=dx>0?1:-1;
+  if(Math.abs(dx)>100){
+   f.vx+=Math.sign(dx)*.4*dt;
+  }else{
+   f.vx*=.8;
+   if(f.punchCD<=0&&Math.random()<.035*dt)
+    attack(Math.random()<.7?"punch":"blast",f);
+  }
+  f.ki=Math.min(100,f.ki+.1*dt);
+ }
+
+ f.vx=Math.max(-5,Math.min(5,f.vx));
+ f.x+=f.vx*dt;
+ f.x=Math.max(35,Math.min(W-35,f.x));
+
+ f.vy+=.6*dt;
+ f.y+=f.vy*dt;
+ if(f.y>=405){f.y=405;f.vy=0;f.ground=true}
+
+ if(Math.abs(f.vx)>.4)f.walk+=.22*dt;
+}
+
+function update(dt){
+ if(!running)return;
+
+ updateFighter(g,dt);
+ updateFighter(cpu,dt);
+
+ g.ki=Math.min(100,g.ki+.02*dt);
+ cpu.ki=Math.min(100,cpu.ki+.01*dt);
+
+ for(let i=shots.length-1;i>=0;i--){
+  let s=shots[i];s.x+=s.vx;s.life--;
+  let target=s.owner===g?cpu:g;
+  if(Math.abs(s.x-target.x)<27&&Math.abs(s.y-target.y+70)<40){
+   damage(target,12*(1+s.owner.form*.2));
+   burst(s.x,s.y,s.color,12);
+   shots.splice(i,1);
+  }else if(s.life<=0||s.x<0||s.x>W)shots.splice(i,1);
+ }
+
+ for(let i=particles.length-1;i>=0;i--){
+  let p=particles[i];
+  p.x+=p.vx;p.y+=p.vy;p.vy+=.08;p.life--;
+  if(p.life<=0)particles.splice(i,1);
+ }
+
+ document.getElementById("hp1").style.width=g.hp+"%";
+ document.getElementById("hp2").style.width=cpu.hp+"%";
+ document.getElementById("ki1").style.width=g.ki+"%";
+ document.getElementById("ki2").style.width=cpu.ki+"%";
+
+ shake*=.8;
+}
+
+function render(t){
+ ctx.save();
+ if(shake>1)ctx.translate(
+  (Math.random()-.5)*shake,
+  (Math.random()-.5)*shake
+ );
+
+ drawBackground(t);
+ drawFighter(g,t);
+ drawFighter(cpu,t);
+
+ shots.forEach(s=>{
+  ctx.save();ctx.shadowColor=s.color;ctx.shadowBlur=25;
+  ctx.fillStyle=s.color;
+  ctx.beginPath();ctx.ellipse(s.x,s.y,17,10,0,0,7);
+  ctx.fill();ctx.restore();
+ });
+
+ beams.forEach(b=>{
+  ctx.save();ctx.shadowColor=b.color;ctx.shadowBlur=25;
+  ctx.fillStyle=b.color;
+  ctx.fillRect(b.x,b.y-12,b.width,24);
+  ctx.fillStyle="white";
+  ctx.fillRect(b.x,b.y-5,b.width,10);
+  ctx.restore();b.life--;
+ });
+ beams=beams.filter(b=>b.life>0);
+
+ particles.forEach(p=>{
+  ctx.globalAlpha=Math.max(0,p.life/35);
+  ctx.fillStyle=p.color;
+  ctx.beginPath();ctx.arc(p.x,p.y,p.size,0,7);ctx.fill();
+ });
+ ctx.globalAlpha=1;
+ ctx.restore();
+}
+
+function loop(t){
+ let dt=Math.min(2,(t-last)/16.67||1);
+ last=t;update(dt);render(t);
+ requestAnimationFrame(loop);
+}
+
+addEventListener("keydown",e=>{
+ let k=e.key.toLowerCase();
+ keys[k]=true;
+ if([" ","arrowup","arrowdown","arrowleft","arrowright"].includes(k))
+  e.preventDefault();
+
+ if(k==="j"&&!e.repeat)attack("punch",g);
+ if(k==="k"&&!e.repeat)attack("blast",g);
+ if(k==="l"&&!e.repeat)attack("beam",g);
+ if(k==="o"&&!e.repeat)transform();
+});
+addEventListener("keyup",e=>keys[e.key.toLowerCase()]=false);
+
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
